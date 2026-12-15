@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>ĐÔNG XUYÊN</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=studio-tabs-3">
 </head>
 <body>
   <header id="studioHeader">
@@ -24,7 +24,7 @@
         <button type="button" data-tab="profile" aria-controls="profileEditor" aria-pressed="true">Hồ sơ</button>
         <button type="button" data-tab="music" aria-controls="musicEditor" aria-pressed="false">Âm nhạc</button>
         <button type="button" data-tab="story" aria-controls="storyEditor" aria-pressed="false">Truyện</button>
-        <button id="openWall" class="mobile-only" type="button" aria-controls="wallPreview" aria-pressed="false">Wall</button>
+        <button id="openWall" type="button" aria-controls="wallPreview" aria-pressed="false">Wall</button>
       </nav>
     </div>
 
@@ -76,7 +76,7 @@
                 <option value="none">Không hiệu ứng</option>
               </select>
             </label>
-            <p class="hint motion-note">Thiết bị đang bật chế độ giảm chuyển động, nên hiệu ứng động được tạm ẩn.</p>
+            <p class="hint motion-note">Khi bật giảm chuyển động, nội dung vẫn xuất hiện theo cuộn và ảnh bìa giữ tĩnh.</p>
           </section>
         </form>
         <button id="save" class="save">Lưu wall</button>
@@ -122,7 +122,7 @@
       <div id="status" role="status"></div>
     </aside>
 
-    <article id="wallPreview">
+    <article id="wallPreview" hidden>
       <div class="previewbar">
         <span></span>
         <button class="quiet" id="mobile">Chế độ điện thoại</button>
@@ -327,9 +327,9 @@
   </form>
 </dialog>
   <script src="image-tools.js"></script>
-  <script src="app.js"></script>
-  <script src="stories.js"></script>
-  <script src="music.js"></script>
-  <script src="publication.js"></script>
+  <script src="app.js?v=studio-tabs-3"></script>
+  <script src="stories.js?v=studio-tabs-3"></script>
+  <script src="music.js?v=studio-tabs-2"></script>
+  <script src="publication.js?v=studio-tabs-3"></script>
 </body>
 </html>

@@ -2,13 +2,22 @@ const $ = id => document.getElementById(id);
 const reduceWallMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const editor = $('editor');
 const studioControls = editor ? initStudio(editor) : null;
-const publishedPlaylist = $('publishedPlaylist');
-if (publishedPlaylist) runPublishedPlayer(JSON.parse(publishedPlaylist.textContent));
 
 const wallView = $('wall');
 if (wallView) {
   initWallReveal(wallView, reduceWallMotion);
   initWallWeather(wallView, reduceWallMotion);
+}
+
+const publishedPlaylist = $('publishedPlaylist');
+if (publishedPlaylist) {
+  initPublishedNavigation();
+  runPublishedPlayer(JSON.parse(publishedPlaylist.textContent));
+}
+
+function onMediaChange(query, listener) {
+  if (typeof query.addEventListener === 'function') query.addEventListener('change', listener);
+  else query.addListener?.(listener);
 }
 
 function initStudio(form) {
@@ -166,12 +175,7 @@ function initStudio(form) {
       }
     });
   }
-  $('save').addEventListener('click', () => {
-    if (save() && phoneScreen.matches) {
-      showPhoneWall();
-      $('openWall').focus({preventScroll: true});
-    }
-  });
+  $('save').addEventListener('click', save);
   $('reset')?.addEventListener('click', () => {
     if (!confirm('Khôi phục wall mẫu?')) return;
     state = {...defaults};
@@ -203,6 +207,9 @@ function initStudio(form) {
 
   const phoneScreen = matchMedia('(max-width: 760px), (max-width: 950px) and (max-height: 500px) and (pointer: coarse)');
   const editorTabs = [...document.querySelectorAll('.editor-nav [data-tab]')];
+  const editorPanel = form.closest('aside');
+  const previewButton = $('openWall');
+  const preview = $('wallPreview');
   let activeEditor = 'profile';
   let panelAnimation;
 
@@ -214,64 +221,77 @@ function initStudio(form) {
       {opacity: 1, translate: '0 0'}
     ], {duration: 240, easing: 'cubic-bezier(.2,.7,.25,1)'});
   }
-  reduceWallMotion.addEventListener('change', () => {
+  onMediaChange(reduceWallMotion, () => {
     if (reduceWallMotion.matches) panelAnimation?.cancel();
   });
 
-  function setPhoneWall(visible) {
-    document.body.classList.toggle('phone-wall', visible);
-    $('openWall').setAttribute('aria-pressed', String(visible));
+  function setPreviewTab(selected) {
+    editorPanel.hidden = selected;
+    preview.hidden = !selected;
+    previewButton.setAttribute('aria-pressed', String(selected));
     for (const tab of editorTabs) {
-      tab.setAttribute('aria-pressed', String(!visible && tab.dataset.tab === activeEditor));
+      tab.setAttribute('aria-pressed', String(!selected && tab.dataset.tab === activeEditor));
     }
   }
 
   function selectEditorTab(name) {
     activeEditor = name;
     for (const tab of editorTabs) $(tab.getAttribute('aria-controls')).hidden = tab.dataset.tab !== name;
-    setPhoneWall(false);
+    setPreviewTab(false);
   }
 
-  function showPhoneWall() {
-    const changed = !document.body.classList.contains('phone-wall');
-    setPhoneWall(true);
-    window.scrollTo(0, 0);
-    if (changed) animatePanel($('wallPreview'));
+  function showWallPreview(savedScroll = 0) {
+    setPreviewTab(true);
+    window.scrollTo({top: savedScroll, behavior: 'auto'});
   }
 
   for (const tab of editorTabs) {
     tab.addEventListener('click', () => {
-      const changed = activeEditor !== tab.dataset.tab || document.body.classList.contains('phone-wall');
+      const changed = activeEditor !== tab.dataset.tab || previewButton.getAttribute('aria-pressed') === 'true';
       selectEditorTab(tab.dataset.tab);
-      if (changed) {
-        if (phoneScreen.matches) window.scrollTo(0, 0);
-        animatePanel($(tab.getAttribute('aria-controls')));
-      }
+      window.scrollTo({top: 0, behavior: 'auto'});
+      if (changed) animatePanel($(tab.getAttribute('aria-controls')));
     });
   }
-  $('openWall').addEventListener('click', showPhoneWall);
+  previewButton.addEventListener('click', () => {
+    const changed = preview.hidden;
+    showWallPreview();
+    if (changed) animatePanel(preview);
+  });
+  const initialTab = new URLSearchParams(location.search).get('tab');
+  selectEditorTab(editorTabs.some(tab => tab.dataset.tab === initialTab) ? initialTab : activeEditor);
 
   function syncPhone() {
     panelAnimation?.cancel();
     if (phoneScreen.matches) {
       $('preview').classList.remove('mobile');
       $('mobile').textContent = 'Chế độ điện thoại';
-    } else {
-      setPhoneWall(false);
     }
   }
-  phoneScreen.addEventListener('change', syncPhone);
+  onMediaChange(phoneScreen, syncPhone);
   syncPhone();
-  return {status, phoneScreen, selectEditorTab, setPhoneWall};
+  return {status, selectEditorTab, showWallPreview};
+}
+
+function initPublishedNavigation() {
+  const studioLink = $('publicStudioLink');
+  if (!studioLink) return;
+  const studioUrl = new URL(studioLink.href);
+  if (/^https?:$/.test(location.protocol)) {
+    fetch(studioUrl, {method: 'HEAD'}).then(response => {
+      studioLink.hidden = response.status === 404 || response.status === 410;
+    }).catch(() => {});
+  }
+  const tabs = new Map([['#wallBio', 'profile'], ['#wallMusic', 'music'], ['#wallArchive', 'story']]);
+  function syncStudioLink() {
+    studioUrl.searchParams.set('tab', tabs.get(location.hash) || 'profile');
+    studioLink.href = studioUrl.href;
+  }
+  window.addEventListener('hashchange', syncStudioLink);
+  syncStudioLink();
 }
 
 function runPublishedPlayer(playlist) {
-  const studioLink = $('publicStudioLink');
-  if (/^https?:$/.test(location.protocol)) {
-    fetch(studioLink.href, {method: 'HEAD'}).then(response => {
-      studioLink.hidden = !response.ok;
-    }).catch(() => {});
-  }
   const audio = $('audio');
   const disc = $('discImage');
   const play = $('play');
@@ -393,15 +413,13 @@ function initWallReveal(wall, reduceMotion) {
   let frame = null;
 
   function schedule() {
-    if (frame === null && visible.size && !reduceMotion.matches) {
+    if (frame === null && visible.size) {
       frame = requestAnimationFrame(update);
     }
   }
 
   function update() {
     frame = null;
-    if (reduceMotion.matches) return;
-
     const height = window.innerHeight;
     const pageEnd = document.documentElement.scrollHeight - window.scrollY;
     const wallEnd = wall.getBoundingClientRect().bottom;
@@ -414,7 +432,7 @@ function initWallReveal(wall, reduceMotion) {
       if (top <= revealLine && bottom > Math.max(0, top)) ready.push({element, top});
     }
     ready.sort((left, right) => left.top - right.top);
-    ready.forEach(({element}, index) => reveal(element, Math.min(index * 65, 195)));
+    ready.forEach(({element}, index) => reveal(element, reduceMotion.matches ? undefined : Math.min(index * 65, 195)));
   }
 
   function reveal(element, delay) {
@@ -476,7 +494,7 @@ function initWallReveal(wall, reduceMotion) {
     const section = event.target.closest('.' + pending + ', .' + arrived);
     if (section) reveal(section);
   });
-  reduceMotion.addEventListener('change', schedule);
+  onMediaChange(reduceMotion, schedule);
 }
 
 function initWallWeather(wall, reduceMotion) {
@@ -511,7 +529,7 @@ function initWallWeather(wall, reduceMotion) {
     const next = wall.dataset.effect;
     if (next !== effect) {
       effect = next;
-      preset = Object.hasOwn(presets, effect) ? presets[effect] : null;
+      preset = Object.prototype.hasOwnProperty.call(presets, effect) ? presets[effect] : null;
       sprites = preset ? [weatherSprite(effect, false), weatherSprite(effect, true)] : [];
       particles = [];
     }
@@ -589,7 +607,7 @@ function initWallWeather(wall, reduceMotion) {
   if (typeof ResizeObserver === 'function') new ResizeObserver(setup).observe(cover);
   window.addEventListener('resize', setup);
   document.addEventListener('visibilitychange', setup);
-  reduceMotion.addEventListener('change', setup);
+  onMediaChange(reduceMotion, setup);
   new MutationObserver(setup).observe(wall, {attributes: true, attributeFilter: ['data-effect']});
   setup();
 }

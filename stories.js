@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const {phoneScreen, selectEditorTab, setPhoneWall, status} = studioControls;
+  const {selectEditorTab, showWallPreview, status} = studioControls;
   const themes = {
     paper: {background: '#f7f1e7', ink: '#292421', accent: '#8c4931'},
     night: {background: '#1c1d25', ink: '#f3e8dc', accent: '#efb183'},
@@ -13,7 +13,8 @@
   const originalTitle = document.title;
   let library = [];
   let database;
-  let wallScroll = 0;
+  let studioScroll = 0;
+  let fromWall = false;
   let flash = '';
   let previewUrls = [];
   let activeTransition;
@@ -80,6 +81,7 @@
   }
 
   async function changeStory(id, update) {
+    await ready;
     if (!database) throw new Error('Kho truyện chưa khả dụng. Hãy kiểm tra quyền lưu trữ của trình duyệt.');
     await new Promise((resolve, reject) => {
       const transaction = database.transaction('series', 'readwrite');
@@ -545,7 +547,10 @@
     const story = library.find(item => item.id === id);
     const chapter = story?.chapters.find(item => item.id === chapterId);
     activeTransition?.skipTransition();
-    if (wasOnStudio && reading) wallScroll = window.scrollY;
+    if (wasOnStudio && reading) {
+      studioScroll = window.scrollY;
+      fromWall = !$('wallPreview').hidden;
+    }
 
     const paint = movingCover => {
       if (hash !== location.hash) return;
@@ -591,11 +596,14 @@
           $('newStory').focus({preventScroll: true});
           window.scrollTo(0, 0);
         } else if (view === 'wall' || !wasOnStudio) {
-          if (view === 'wall' && phoneScreen.matches) setPhoneWall(true);
-          const focus = phoneScreen.matches && !document.body.classList.contains('phone-wall') ? $('openWall') : $('wall');
-          if (focus === $('wall')) focus.tabIndex = -1;
-          if (animate) focus.focus({preventScroll: true});
-          window.scrollTo(0, wallScroll);
+          if (view === 'wall') {
+            showWallPreview(!wasOnStudio && fromWall ? studioScroll : 0);
+            const wall = $('wall');
+            wall.tabIndex = -1;
+            if (animate) wall.focus({preventScroll: true});
+          } else {
+            window.scrollTo(0, studioScroll);
+          }
         }
       }
       flash = '';
@@ -665,7 +673,7 @@
     }
     loading = false;
     renderLibrary();
-    if (location.hash) showPage();
+    if (location.hash && !page.querySelector('form')) showPage();
   })();
   renderLibrary();
 })();

@@ -19,7 +19,7 @@
       <a href="#wallBio">Hồ sơ</a>
       <a href="#wallMusic">Âm nhạc</a>
       <a href="#wallArchive">Truyện</a>
-      <a id="publicStudioLink" href="studio.html" hidden>Thiết lập</a>
+      <a id="publicStudioLink" href="studio.html">Thiết lập</a>
     </nav>`);
     wall.querySelector('.wall-weather')?.remove();
     for (const element of wall.querySelectorAll('.wall-reveal-pending,.wall-reveal-arrived')) {
@@ -63,7 +63,7 @@
     title.textContent = document.getElementById('studioHeader').querySelector('.brand b').textContent;
     return '<!doctype html><html lang="vi"><head><meta charset="utf-8">' +
       '<meta name="viewport" content="width=device-width,initial-scale=1">' + title.outerHTML +
-      '<link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>' +
+      '<link rel="stylesheet" href="style.css?v=studio-tabs-3"><script src="app.js?v=studio-tabs-3" defer></script></head>' +
       '<body class="exported-wall">' + wall.outerHTML + storyPages.outerHTML +
       '<script id="publishedPlaylist" type="application/json">' + playlist + '</script></body></html>';
   }

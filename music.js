@@ -187,7 +187,9 @@ m('removeCover').onchange = () => {
 
 m('musicForm').onsubmit = async event => {
   event.preventDefault();
-  if (!db) return msg('Kho nhạc chưa khả dụng.');
+  if (!await musicReady) return msg('Kho nhạc chưa khả dụng. Hãy kiểm tra quyền lưu trữ của trình duyệt.');
+  const submit = m('trackSubmit');
+  if (submit.disabled) return;
 
   const old = tracks.find(track => track.id === editing);
   const file = m('audioFile').files[0] || old?.audio;
@@ -208,7 +210,6 @@ m('musicForm').onsubmit = async event => {
 
   const keepCover = !m('removeCover').checked && !rawCoverLink && !cover;
   const id = old?.id || (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random());
-  const submit = m('trackSubmit');
   submit.disabled = true;
   try {
     await write('put', {
