@@ -1,6 +1,7 @@
 (() => {
   'use strict';
 
+  const {phoneScreen, selectEditorTab, setPhoneWall, status} = studioControls;
   const themes = {
     paper: {background: '#f7f1e7', ink: '#292421', accent: '#8c4931'},
     night: {background: '#1c1d25', ink: '#f3e8dc', accent: '#efb183'},
@@ -242,9 +243,9 @@
       for (const tag of story.tags) tags.append(node('li', '', tag));
       info.append(tags);
     }
-    if (story.description) info.append(node('p', 'story-description', story.description));
-    if (chapters.length) info.append(anchor('Bắt đầu đọc →', readLink(story, chapters[0], exported), 'story-action story-action-primary'));
     hero.append(artwork(story, 'series-cover', !exported), info);
+    if (story.description) hero.append(node('p', 'story-description', story.description));
+    if (chapters.length) hero.append(anchor('Bắt đầu đọc →', readLink(story, chapters[0], exported), 'story-action story-action-primary'));
     frame.append(hero);
 
     const contents = node('section', 'series-contents');
@@ -585,15 +586,14 @@
       } else {
         document.title = originalTitle;
         if (view === 'kho-truyen') {
-          document.body.classList.remove('phone-wall');
-          document.querySelector('[data-tab="story"]').click();
+          selectEditorTab('story');
           if (flash) status(flash);
           $('newStory').focus({preventScroll: true});
           window.scrollTo(0, 0);
         } else if (view === 'wall' || !wasOnStudio) {
-          if (view === 'wall' && phoneScreen.matches) document.body.classList.add('phone-wall');
+          if (view === 'wall' && phoneScreen.matches) setPhoneWall(true);
           const focus = phoneScreen.matches && !document.body.classList.contains('phone-wall') ? $('openWall') : $('wall');
-          focus.tabIndex = 0;
+          if (focus === $('wall')) focus.tabIndex = -1;
           if (animate) focus.focus({preventScroll: true});
           window.scrollTo(0, wallScroll);
         }
@@ -653,22 +653,6 @@
     await Promise.all([...pages.children].map(element => appearances.get(element)?.ready));
     return pages;
   };
-
-  if (typeof IntersectionObserver === 'function' && !reduceMotion.matches) {
-    const observer = new IntersectionObserver(entries => {
-      for (const entry of entries) {
-        if (entry.isIntersecting) {
-          entry.target.classList.remove('reveal');
-          entry.target.classList.add('revealed');
-          observer.unobserve(entry.target);
-        }
-      }
-    }, {rootMargin: '0px 0px -36px 0px'});
-    document.querySelectorAll('.bio,.music-card,.stories > .eyebrow,.stories > h3,.closing').forEach(element => {
-      element.classList.add('reveal');
-      observer.observe(element);
-    });
-  }
 
   window.addEventListener('hashchange', () => showPage(true));
   const ready = (async () => {

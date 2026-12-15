@@ -123,7 +123,6 @@ m('repeat').onclick = () => {
   remember();
 };
 
-for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>{for(const k of ['profile','music','story'])m(k+'Editor').hidden=b.dataset.tab!==k;for(const x of document.querySelectorAll('[data-tab]'))x.classList.toggle('active',x===b)};document.querySelector('[data-tab=profile]').classList.add('active');
 function link(v){try{const u=new URL(v);return /^https?:$/.test(u.protocol)?u.href:''}catch{return ''}}
 let editURL = '';
 let coverDraft = null;

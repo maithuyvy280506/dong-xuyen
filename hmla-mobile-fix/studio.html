@@ -18,15 +18,17 @@
   </header>
 
   <main id="studio">
-    <aside>
+    <div class="studio-navigation">
       <div class="eyebrow">THIẾT LẬP</div>
-
-      <nav class="editor-nav">
-        <button type="button" data-tab="profile">Hồ sơ</button>
-        <button type="button" data-tab="music">Âm nhạc</button>
-        <button type="button" data-tab="story">Truyện</button>
+      <nav class="editor-nav" aria-label="Điều hướng Studio">
+        <button type="button" data-tab="profile" aria-controls="profileEditor" aria-pressed="true">Hồ sơ</button>
+        <button type="button" data-tab="music" aria-controls="musicEditor" aria-pressed="false">Âm nhạc</button>
+        <button type="button" data-tab="story" aria-controls="storyEditor" aria-pressed="false">Truyện</button>
+        <button id="openWall" class="mobile-only" type="button" aria-controls="wallPreview" aria-pressed="false">Wall</button>
       </nav>
+    </div>
 
+    <aside>
       <div id="profileEditor">
         <form id="editor">
           <section>
@@ -117,21 +119,11 @@
         </section>
       </div>
 
-      <section>
-        <h3>Lưu trữ wall</h3>
-        <div class="publication-actions">
-          <button id="export" type="button">Xuất wall chỉ xem</button>
-          <button id="backup" type="button" class="quiet">Sao lưu toàn bộ</button>
-        </div>
-      </section>
-
       <div id="status" role="status"></div>
-      <button id="openWall" class="save mobile-only" type="button">Xem wall ↓</button>
     </aside>
 
-    <article>
+    <article id="wallPreview">
       <div class="previewbar">
-        <button id="backEditor" class="quiet mobile-only" type="button">← Chỉnh sửa</button>
         <span></span>
         <button class="quiet" id="mobile">Chế độ điện thoại</button>
       </div>
@@ -143,7 +135,6 @@
             <div class="image-frame cover-photo">
               <img id="coverImage" alt="Ảnh bìa" hidden>
             </div>
-            <div class="particles" aria-hidden="true"></div>
             <div class="vertical"></div>
           </div>
 
@@ -164,13 +155,13 @@
             </div>
 
             <div class="wall-columns">
-              <div class="bio">
+              <div id="wallBio" class="bio">
                 <div class="eyebrow">01 / ABOUT THE CHARACTER</div>
                 <h3>Tiểu sử <span></span></h3>
                 <p id="bio"></p>
               </div>
 
-              <div class="music-card">
+              <div id="wallMusic" class="music-card">
                 <div class="eyebrow">02 / SOUND OF THE SOUL</div>
                 <h3>Âm nhạc <span></span></h3>
 
@@ -232,7 +223,7 @@
                 </details>
               </div>
 
-              <section class="stories">
+              <section id="wallArchive" class="stories">
                 <div class="eyebrow">03 / STORY ARCHIVE</div>
                 <h3>Kho truyện </h3>
                 <div id="storyWall"></div>
