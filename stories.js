@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const {selectEditorTab, showWallPreview, status} = studioControls;
+  const {selectTab, status} = studioControls;
   const themes = {
     paper: {background: '#f7f1e7', ink: '#292421', accent: '#8c4931'},
     night: {background: '#1c1d25', ink: '#f3e8dc', accent: '#efb183'},
@@ -9,16 +9,16 @@
   };
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const page = $('storyPage');
+  const hub = $('storyHub');
   const appearances = new WeakMap();
   const originalTitle = document.title;
-  let library = [];
-  let database;
+  const byCreated = (first, second) => first.created - second.created;
+  const library = structuredClone(publishedWall?.stories || []).sort(byCreated);
   let studioScroll = 0;
-  let fromWall = false;
+  let openedFromWall = false;
   let flash = '';
   let previewUrls = [];
   let activeTransition;
-  let loading = true;
 
   function node(tag, className, text) {
     const element = document.createElement(tag);
@@ -37,71 +37,19 @@
     return crypto.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2);
   }
 
-  function oldStories() {
-    try {
-      const saved = JSON.parse(localStorage.getItem('gh-wall-stories') || '[]');
-      if (!Array.isArray(saved)) return [];
-      return saved.filter(story => story && typeof story.title === 'string').map((story, index) => {
-        const content = typeof story.content === 'string' ? story.content : '';
-        return {
-          id: String(story.id || 'old-' + index),
-          title: story.title,
-          description: '',
-          tags: story.genre ? [String(story.genre)] : [],
-          colors: themes.paper,
-          theme: 'paper',
-          created: index,
-          chapters: content.trim() ? [{id: 'chuong-1', title: 'Chương 1', content, published: true}] : []
-        };
-      });
-    } catch {
-      return [];
+  function changeStory(id, update) {
+    const index = library.findIndex(story => story.id === id);
+    const updated = update(library[index]);
+    if (index === -1) {
+      if (updated) {
+        library.push(updated);
+        library.sort(byCreated);
+      }
+    } else if (updated) {
+      library[index] = updated;
+    } else {
+      library.splice(index, 1);
     }
-  }
-
-  function openStories() {
-    return new Promise((resolve, reject) => {
-      const open = indexedDB.open('gh-wall-story-studio', 1);
-      open.onupgradeneeded = () => {
-        const store = open.result.createObjectStore('series', {keyPath: 'id'});
-        for (const story of oldStories()) store.put(story);
-      };
-      open.onsuccess = () => resolve(open.result);
-      open.onerror = () => reject(open.error);
-      open.onblocked = () => reject(new Error('Kho truyện đang được mở trong tab khác.'));
-    });
-  }
-
-  function loadLibrary() {
-    return new Promise((resolve, reject) => {
-      const read = database.transaction('series').objectStore('series').getAll();
-      read.onsuccess = () => resolve(read.result.sort((first, second) => first.created - second.created));
-      read.onerror = () => reject(read.error);
-    });
-  }
-
-  async function changeStory(id, update) {
-    await ready;
-    if (!database) throw new Error('Kho truyện chưa khả dụng. Hãy kiểm tra quyền lưu trữ của trình duyệt.');
-    await new Promise((resolve, reject) => {
-      const transaction = database.transaction('series', 'readwrite');
-      const store = transaction.objectStore('series');
-      const read = store.get(id);
-      let changeError;
-      read.onsuccess = () => {
-        try {
-          const updated = update(read.result);
-          if (updated) store.put(updated);
-          else store.delete(id);
-        } catch (error) {
-          changeError = error;
-          transaction.abort();
-        }
-      };
-      transaction.oncomplete = resolve;
-      transaction.onabort = () => reject(changeError || new Error('Không lưu được thay đổi. Hãy kiểm tra dung lượng trình duyệt.'));
-    });
-    library = await loadLibrary();
     renderLibrary();
   }
 
@@ -109,10 +57,10 @@
   const settingsLink = story => '#/bo-truyen/' + encodeURIComponent(story.id);
   const editorLink = (story, chapter) => '#/soan/' + encodeURIComponent(story.id) + '/' + encodeURIComponent(chapter?.id || 'moi');
 
-  function readLink(story, chapter, exported = false) {
+  function readLink(story, chapter) {
     const id = encodeURIComponent(story.id);
     const suffix = chapter ? '/' + encodeURIComponent(chapter.id) : '';
-    return (exported ? '#truyen-' : '#/truyen/') + id + suffix;
+    return '#/truyen/' + id + suffix;
   }
 
   function artwork(story, className, canAnimate = false) {
@@ -129,35 +77,66 @@
     return frame;
   }
 
-  function storyCard(story, exported) {
+  function storyCard(story) {
     const card = node('div', 'story-card');
-    const link = anchor('', readLink(story, null, exported), 'story-card-link');
+    const link = anchor('', readLink(story), 'story-card-link');
     const info = node('div', 'story-card-info');
-    const details = [...story.tags, published(story).length + ' chương'].join(' · ');
-    info.append(node('h4', '', story.title), node('p', 'story-card-count', details));
+    info.append(node('h4', '', story.title));
+    if (story.tags.length) info.append(node('p', 'story-card-count', story.tags.join(' · ')));
+    info.append(node('p', 'story-card-chapters', published(story).length + ' chương'));
     if (story.description) info.append(node('p', 'story-excerpt', story.description));
     info.append(node('span', 'story-card-read', 'Mở truyện ↗'));
-    link.append(artwork(story, 'story-card-cover', !exported), info);
+    link.append(artwork(story, 'story-card-cover', true), info);
     card.append(link);
     return card;
   }
 
-  function renderLibrary() {
-    const wall = $('storyWall');
+  function renderWallArchive() {
+    const first = $('storyWall');
+    const disclosure = $('moreWallStories');
+    const rest = library.slice(2);
+    first.replaceChildren(...library.slice(0, 2).map(storyCard));
+    $('moreStoryWall').replaceChildren(...rest.map(storyCard));
+    disclosure.hidden = !rest.length;
+    if (!rest.length) disclosure.open = false;
+    if (!library.length) first.append(node('p', 'empty-story', 'Chưa có bộ truyện.'));
+  }
+
+  function renderStoryLibrary() {
     const editor = $('storyLibrary');
-    wall.replaceChildren();
+    const matches = searchMatcher($('storySearch').value);
+    const results = library.filter(story => matches(story.title, ...story.tags, story.description));
     editor.replaceChildren();
-    if (!library.length) {
-      wall.append(node('p', 'empty-story', loading ? 'Đang tải truyện…' : 'Chưa có bộ truyện.'));
+    if (!results.length) {
+      const message = library.length ? 'Không tìm thấy bộ truyện phù hợp.' : 'Chưa có bộ truyện.';
+      editor.append(node('li', 'story-library-empty', message));
       return;
     }
-    for (const story of library) {
-      wall.append(storyCard(story));
-      const item = node('div', 'story-library-item');
-      item.append(anchor(story.title, readLink(story), 'story-library-title'),
-        anchor('Chỉnh sửa', settingsLink(story), 'story-library-edit'));
+    for (const story of results) {
+      const item = node('li', 'story-library-item');
+      const info = node('div', 'story-library-info');
+      info.append(node('h4', 'story-library-title', story.title));
+      if (story.tags.length) info.append(node('p', 'story-library-tags', story.tags.join(' · ')));
+      const publishedCount = published(story).length;
+      const draftCount = story.chapters.length - publishedCount;
+      const counts = publishedCount + ' chương' + (draftCount ? ' · ' + draftCount + ' bản nháp' : '');
+      info.append(node('p', 'story-library-count', counts));
+      if (story.description) info.append(node('p', 'story-library-description', story.description));
+
+      const actions = node('div', 'story-library-actions');
+      const open = anchor('Mở truyện', readLink(story));
+      const edit = anchor('Chỉnh sửa', settingsLink(story), 'story-action editor-primary');
+      open.setAttribute('aria-label', 'Mở truyện ' + story.title);
+      edit.setAttribute('aria-label', 'Chỉnh sửa ' + story.title);
+      actions.append(open, edit);
+      item.append(artwork(story, 'story-library-cover'), info, actions);
       editor.append(item);
     }
+  }
+
+  function renderLibrary() {
+    renderWallArchive();
+    renderStoryLibrary();
   }
 
   function usesManualColors(story) {
@@ -167,9 +146,10 @@
 
   function appearance(element, story, useWallColors = false) {
     const manualColors = !useWallColors && usesManualColors(story) ? story.colors : null;
-    const key = JSON.stringify([useWallColors, manualColors, story.backdrop, story.backdropFrame]);
-    if (appearances.get(element)?.key === key) return;
-    const appearance = {key};
+    const key = JSON.stringify([useWallColors, manualColors, story.backdropFrame]);
+    const previous = appearances.get(element);
+    if (previous?.key === key && previous.backdrop === story.backdrop) return;
+    const appearance = {key, backdrop: story.backdrop};
     appearances.set(element, appearance);
 
     for (const name of Object.keys(themes.paper)) element.style.removeProperty('--book-' + name);
@@ -191,7 +171,7 @@
     element.prepend(background);
 
     if (!useWallColors && !manualColors) {
-      appearance.ready = imageTools.dominant(story.backdrop, story.backdropFrame, 2).then(color => {
+      imageTools.dominant(story.backdrop, story.backdropFrame, 2).then(color => {
         if (!color || appearances.get(element) !== appearance) return;
         const accent = document.body.style.getPropertyValue('--wall-book-accent').trim();
         element.style.setProperty('--book-background', color);
@@ -216,13 +196,13 @@
     return heading;
   }
 
-  function chapterList(story, current, exported) {
+  function chapterList(story, current) {
     const list = node('ol', 'story-chapter-list');
     published(story).forEach((chapter, index) => {
       const item = node('li');
       const number = 'Chương ' + (index + 1);
       const label = chapter.title === number ? number : number + ' · ' + chapter.title;
-      const link = anchor(label, readLink(story, chapter, exported), 'story-chapter-link');
+      const link = anchor(label, readLink(story, chapter), 'story-chapter-link');
       if (chapter === current) link.setAttribute('aria-current', 'page');
       item.append(link);
       list.append(item);
@@ -230,11 +210,12 @@
     return list;
   }
 
-  function renderSeries(parent, story, exported = false) {
+  function renderSeries(parent, story) {
     appearance(parent, story);
     const chapters = published(story);
-    pageBar(parent, '← Về wall', exported ? '#wall' : '#/wall',
-      exported ? null : anchor('Chỉnh sửa truyện', settingsLink(story)));
+    const backToWall = openedFromWall;
+    pageBar(parent, backToWall ? '← Về wall' : '← Về kho truyện', backToWall ? '#/wall' : '#/kho-truyen',
+      anchor('Chỉnh sửa truyện', settingsLink(story)));
 
     const frame = node('div', 'story-page-frame series-frame');
     const hero = node('div', 'series-hero');
@@ -245,20 +226,20 @@
       for (const tag of story.tags) tags.append(node('li', '', tag));
       info.append(tags);
     }
-    hero.append(artwork(story, 'series-cover', !exported), info);
+    hero.append(artwork(story, 'series-cover', true), info);
     if (story.description) hero.append(node('p', 'story-description', story.description));
-    if (chapters.length) hero.append(anchor('Bắt đầu đọc →', readLink(story, chapters[0], exported), 'story-action story-action-primary'));
+    if (chapters.length) hero.append(anchor('Bắt đầu đọc →', readLink(story, chapters[0]), 'story-action story-action-primary'));
     frame.append(hero);
 
     const contents = node('section', 'series-contents');
     const heading = node('div', 'series-contents-heading');
     heading.append(node('h2', '', 'Danh sách chương'));
-    if (!exported) heading.append(anchor('＋ Viết chương', editorLink(story)));
+    heading.append(anchor('＋ Viết chương', editorLink(story)));
     contents.append(heading);
-    contents.append(chapters.length ? chapterList(story, null, exported) : node('p', 'story-empty', 'Chưa có chương được đăng.'));
+    contents.append(chapters.length ? chapterList(story, null) : node('p', 'story-empty', 'Chưa có chương được đăng.'));
 
     const drafts = story.chapters.filter(chapter => !chapter.published);
-    if (!exported && drafts.length) {
+    if (drafts.length) {
       const draftList = node('ul', 'story-chapter-list');
       for (const chapter of drafts) {
         const item = node('li');
@@ -271,15 +252,15 @@
     parent.append(frame);
   }
 
-  function chapterNav(story, chapter, chapters, index, bottom, exported) {
+  function chapterNav(story, chapter, chapters, index, bottom) {
     const nav = node('nav', 'chapter-nav' + (bottom ? ' chapter-nav-bottom' : ''));
     nav.setAttribute('aria-label', bottom ? 'Điều hướng cuối chương' : 'Điều hướng đầu chương');
     const prev = chapters[index - 1];
     const next = chapters[index + 1];
     const toc = node('details', 'chapter-toc');
-    toc.append(node('summary', 'story-action', 'Mục lục'), chapterList(story, chapter, exported));
-    const previous = prev ? anchor('← Chương trước', readLink(story, prev, exported)) : node('span', 'story-action is-disabled', '← Chương trước');
-    const following = next ? anchor('Chương sau →', readLink(story, next, exported)) : node('span', 'story-action is-disabled', 'Chương sau →');
+    toc.append(node('summary', 'story-action', 'Mục lục'), chapterList(story, chapter));
+    const previous = prev ? anchor('← Chương trước', readLink(story, prev)) : node('span', 'story-action is-disabled', '← Chương trước');
+    const following = next ? anchor('Chương sau →', readLink(story, next)) : node('span', 'story-action is-disabled', 'Chương sau →');
     nav.append(previous, toc, following);
     return nav;
   }
@@ -289,24 +270,24 @@
     element.replaceChildren(...paragraphs.map(paragraph => node('p', '', paragraph)));
   }
 
-  function renderChapter(parent, story, chapter, exported = false) {
+  function renderChapter(parent, story, chapter) {
     const chapters = published(story);
     const index = chapters.indexOf(chapter);
     appearance(parent, story);
-    pageBar(parent, '← Về bộ truyện', readLink(story, null, exported),
-      exported ? null : anchor('Sửa chương', editorLink(story, chapter)));
+    pageBar(parent, '← Về bộ truyện', readLink(story),
+      anchor('Sửa chương', editorLink(story, chapter)));
 
     const frame = node('div', 'story-page-frame chapter-frame');
-    frame.append(chapterNav(story, chapter, chapters, index, false, exported));
+    frame.append(chapterNav(story, chapter, chapters, index, false));
     const heading = node('div', 'chapter-heading');
-    heading.append(anchor(story.title, readLink(story, null, exported), 'story-kicker'));
+    heading.append(anchor(story.title, readLink(story), 'story-kicker'));
     if (chapter.title !== 'Chương ' + (index + 1)) {
       heading.append(node('p', 'chapter-position', 'Chương ' + (index + 1) + ' / ' + chapters.length));
     }
     heading.append(pageHeading(chapter.title));
     const content = node('div', 'chapter-prose');
     prose(content, chapter.content);
-    frame.append(heading, content, chapterNav(story, chapter, chapters, index, true, exported));
+    frame.append(heading, content, chapterNav(story, chapter, chapters, index, true));
     parent.append(frame);
   }
 
@@ -334,10 +315,13 @@
   }
 
   function renderSeriesForm(story) {
-    pageBar(page, story ? '← Về bộ truyện' : '← Về kho truyện', story ? readLink(story) : '#/kho-truyen');
-    const frame = node('div', 'story-page-frame workspace-frame');
-    frame.append(pageHeading(story ? 'Chỉnh sửa bộ truyện' : 'Tạo bộ truyện'));
     const workspace = $('seriesFormTemplate').content.cloneNode(true);
+    if (story) {
+      workspace.querySelector('h1').textContent = 'Chỉnh sửa bộ truyện';
+      const back = workspace.querySelector('.editor-return');
+      back.textContent = '← Về bộ truyện';
+      back.href = readLink(story);
+    }
     const form = workspace.querySelector('form');
     const fields = form.elements;
     fields.title.value = story?.title || '';
@@ -443,7 +427,7 @@
           const upload = !remove && asset.upload ? await imageTools.readData(asset.upload) : '';
           return {key, remove, upload, frame: asset.frame, edited: asset.edited};
         }));
-        await changeStory(id, current => {
+        changeStory(id, current => {
           if (story && !current) throw new Error('Bộ truyện đã bị xóa.');
           const result = {...(current || {id, created: Date.now(), chapters: []}), ...entry};
           for (const {key, remove, upload, frame, edited} of images) {
@@ -452,7 +436,7 @@
           }
           return result;
         });
-        nextPage(form, readLink({id}), 'Đã lưu bộ truyện.');
+        nextPage(form, readLink({id}), 'Đã lưu bộ truyện cho lần xem này.');
       });
     };
 
@@ -461,22 +445,22 @@
       remove.hidden = false;
       remove.onclick = () => {
         if (!confirm('Xóa bộ truyện này cùng toàn bộ chương?')) return;
-        submitForm(form, async () => {
-          await changeStory(story.id, () => null);
+        submitForm(form, () => {
+          changeStory(story.id, () => null);
           nextPage(form, '#/kho-truyen', 'Đã xóa bộ truyện.');
         });
       };
     }
-    frame.append(workspace);
-    page.append(frame);
+    page.append(workspace);
   }
 
   function renderChapterForm(story, chapter) {
-    const back = readLink(story, chapter?.published ? chapter : null);
-    pageBar(page, chapter?.published ? '← Về trang đọc' : '← Về bộ truyện', back);
-    const frame = node('div', 'story-page-frame workspace-frame chapter-workspace');
-    frame.append(pageHeading(chapter ? 'Chỉnh sửa chương' : 'Viết chương mới'), node('p', 'story-kicker', story.title));
     const fragment = $('chapterFormTemplate').content.cloneNode(true);
+    if (chapter) fragment.querySelector('h1').textContent = 'Chỉnh sửa chương';
+    fragment.querySelector('.chapter-editor-series').textContent = story.title;
+    const back = fragment.querySelector('.editor-return');
+    back.href = readLink(story, chapter?.published ? chapter : null);
+    if (chapter?.published) back.textContent = '← Về trang đọc';
     const form = fragment.querySelector('form');
     const fields = form.elements;
     const preview = form.querySelector('.chapter-prose');
@@ -491,8 +475,8 @@
       remove.hidden = false;
       remove.onclick = () => {
         if (!confirm('Xóa chương này?')) return;
-        submitForm(form, async () => {
-          await changeStory(story.id, current => {
+        submitForm(form, () => {
+          changeStory(story.id, current => {
             if (!current) throw new Error('Bộ truyện đã bị xóa.');
             return {...current, chapters: current.chapters.filter(item => item.id !== chapter.id)};
           });
@@ -511,8 +495,8 @@
       if (!title || !content) return formError(form, 'Nhập tên và nội dung chương.');
       const publish = chapter?.published || event.submitter?.value !== 'draft';
       const edited = {id: chapter?.id || newId(), title, content, published: publish};
-      submitForm(form, async () => {
-        await changeStory(story.id, current => {
+      submitForm(form, () => {
+        changeStory(story.id, current => {
           if (!current) throw new Error('Bộ truyện đã bị xóa.');
           if (!chapter) return {...current, chapters: [...current.chapters, edited]};
           if (!current.chapters.some(item => item.id === chapter.id)) throw new Error('Chương đã bị xóa.');
@@ -520,17 +504,25 @@
         });
         const saved = library.find(item => item.id === story.id)?.chapters.find(item => item.id === edited.id);
         if (!saved) return nextPage(form, readLink(story), 'Chương đã bị xóa.');
-        const message = saved.published ? (chapter?.published ? 'Đã lưu chương.' : 'Đã đăng chương.') : 'Đã lưu bản nháp.';
+        const message = saved.published ? (chapter?.published ? 'Đã lưu chương cho lần xem này.' : 'Đã đăng chương cho lần xem này.') : 'Đã lưu bản nháp cho lần xem này.';
         nextPage(form, readLink(story, saved.published ? saved : null), message);
       });
     };
-    frame.append(fragment);
-    page.append(frame);
+    page.append(fragment);
   }
 
   function routeFromHash() {
     try {
-      if (location.hash.startsWith('#/')) return location.hash.slice(2).split('/').map(decodeURIComponent);
+      const hash = location.hash;
+      if (hash.startsWith('#/')) return hash.slice(2).split('/').map(decodeURIComponent);
+      if (hash.startsWith('#truyen-')) return ['truyen', ...hash.slice(8).split('/').map(decodeURIComponent)];
+      const legacyHashes = {'#wall': 'wall', '#wallBio': 'wall', '#wallMusic': 'am-nhac', '#wallArchive': 'kho-truyen'};
+      if (Object.hasOwn(legacyHashes, hash)) return [legacyHashes[hash]];
+      if (!hash) {
+        const legacyTabs = {profile: 'thiet-lap', music: 'am-nhac', story: 'kho-truyen'};
+        const tab = new URLSearchParams(location.search).get('tab');
+        if (Object.hasOwn(legacyTabs, tab)) return [legacyTabs[tab]];
+      }
     } catch {}
     return [];
   }
@@ -549,7 +541,7 @@
     activeTransition?.skipTransition();
     if (wasOnStudio && reading) {
       studioScroll = window.scrollY;
-      fromWall = !$('wallPreview').hidden;
+      openedFromWall = !$('wallPreview').hidden;
     }
 
     const paint = movingCover => {
@@ -561,8 +553,8 @@
       appearances.delete(page);
       page.hidden = !reading;
       page.classList.toggle('story-editing', view === 'bo-truyen' || view === 'soan');
-      $('studio').hidden = reading;
-      $('studioHeader').hidden = reading;
+      hub.hidden = reading;
+      selectTab('/' + (reading ? 'kho-truyen' : view || 'wall'));
 
       if (reading) {
         if (view === 'bo-truyen' && (story || id === 'moi')) renderSeriesForm(story);
@@ -570,9 +562,9 @@
         else if (view === 'truyen' && story && !chapterId) renderSeries(page, story);
         else if (view === 'truyen' && story && chapter?.published) renderChapter(page, story, chapter);
         else {
-          pageBar(page, '← Về wall', '#/wall');
+          pageBar(page, '← Về kho truyện', '#/kho-truyen');
           const frame = node('div', 'story-page-frame workspace-frame');
-          frame.append(pageHeading(loading ? 'Đang tải truyện…' : 'Không tìm thấy truyện hoặc chương.'));
+          frame.append(pageHeading('Không tìm thấy truyện hoặc chương.'));
           page.append(frame);
         }
         if (movingCover) {
@@ -582,7 +574,7 @@
         if (flash) {
           const notice = node('p', 'story-flash', flash);
           notice.setAttribute('role', 'status');
-          page.querySelector('.story-topbar').after(notice);
+          page.querySelector('.story-topbar, .editor-section-header').after(notice);
         }
         const title = page.querySelector('h1');
         document.title = title.textContent + ' · ' + originalTitle;
@@ -590,27 +582,21 @@
         window.scrollTo(0, 0);
       } else {
         document.title = originalTitle;
-        if (view === 'kho-truyen') {
-          selectEditorTab('story');
-          if (flash) status(flash);
-          $('newStory').focus({preventScroll: true});
-          window.scrollTo(0, 0);
-        } else if (view === 'wall' || !wasOnStudio) {
-          if (view === 'wall') {
-            showWallPreview(!wasOnStudio && fromWall ? studioScroll : 0);
-            const wall = $('wall');
-            wall.tabIndex = -1;
-            if (animate) wall.focus({preventScroll: true});
-          } else {
-            window.scrollTo(0, studioScroll);
-          }
+        if (flash) status(flash);
+        const returnsToOrigin = view === (openedFromWall ? 'wall' : 'kho-truyen');
+        if (!wasOnStudio && returnsToOrigin) {
+          const returnTarget = view === 'wall' ? $('storyWall').querySelector('a') : $('newStory');
+          returnTarget?.focus({preventScroll: true});
+          window.scrollTo(0, studioScroll);
+        } else if (animate) {
+          window.scrollTo({top: 0, behavior: 'auto'});
         }
       }
       flash = '';
     };
 
     if (animate && !reduceMotion.matches && document.startViewTransition && (reading || !wasOnStudio)) {
-      const oldCover = view === 'truyen' && !chapterId && wasOnStudio && story ? coverFor($('storyWall'), id) : null;
+      const oldCover = view === 'truyen' && !chapterId && wasOnStudio && story ? coverFor($('wallArchive'), id) : null;
       const visibleCover = oldCover && oldCover.getBoundingClientRect().width > 0;
       if (visibleCover) oldCover.style.viewTransitionName = 'book-cover';
       const transition = document.startViewTransition(() => paint(visibleCover));
@@ -629,51 +615,8 @@
     }
   }
 
-  window.wallStories = async function () {
-    await ready;
-    if (!database) throw new Error('Không đọc được kho truyện để sao lưu.');
-    return loadLibrary();
-  };
-
-  window.exportStoryPages = async function (wall, snapshot) {
-    const seriesList = snapshot ?? await window.wallStories();
-    const archive = wall.querySelector('#storyWall');
-    const pages = node('div', 'export-story-pages');
-    for (const color of Object.keys(themes.paper)) {
-      const property = '--wall-book-' + color;
-      pages.style.setProperty(property, document.body.style.getPropertyValue(property));
-    }
-    archive.replaceChildren();
-    for (const story of seriesList) {
-      archive.append(storyCard(story, true));
-      const series = node('div', 'story-page export-story-page');
-      series.id = readLink(story, null, true).slice(1);
-      renderSeries(series, story, true);
-      pages.append(series);
-      for (const chapter of published(story)) {
-        const reader = node('div', 'story-page export-story-page');
-        reader.id = readLink(story, chapter, true).slice(1);
-        renderChapter(reader, story, chapter, true);
-        pages.append(reader);
-      }
-    }
-    if (!seriesList.length) archive.append(node('p', 'empty-story', 'Chưa có bộ truyện.'));
-    await Promise.all([...pages.children].map(element => appearances.get(element)?.ready));
-    return pages;
-  };
-
+  $('storySearch').addEventListener('input', renderStoryLibrary);
   window.addEventListener('hashchange', () => showPage(true));
-  const ready = (async () => {
-    try {
-      database = await openStories();
-      library = await loadLibrary();
-    } catch {
-      library = oldStories();
-      status('Không mở được kho truyện. Hãy kiểm tra quyền lưu trữ của trình duyệt.');
-    }
-    loading = false;
-    renderLibrary();
-    if (location.hash && !page.querySelector('form')) showPage();
-  })();
   renderLibrary();
+  showPage();
 })();

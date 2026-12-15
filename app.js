@@ -1,32 +1,76 @@
 const $ = id => document.getElementById(id);
 const reduceWallMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const publishedWall = readPublishedWall();
 const editor = $('editor');
 const studioControls = editor ? initStudio(editor) : null;
 
 const wallView = $('wall');
-if (wallView) {
-  initWallReveal(wallView, reduceWallMotion);
-  initWallWeather(wallView, reduceWallMotion);
-}
+initWallReveal(wallView, reduceWallMotion);
+initWallWeather(wallView, reduceWallMotion);
 
-const publishedPlaylist = $('publishedPlaylist');
-if (publishedPlaylist) {
-  initPublishedNavigation();
-  runPublishedPlayer(JSON.parse(publishedPlaylist.textContent));
-}
+window.addEventListener('pageshow', event => {
+  if (event.persisted) location.reload();
+});
 
 function onMediaChange(query, listener) {
   if (typeof query.addEventListener === 'function') query.addEventListener('change', listener);
   else query.addListener?.(listener);
 }
 
+function searchMatcher(query) {
+  const normalize = value => value.toLocaleLowerCase('vi').normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd');
+  const terms = normalize(query).trim().split(/\s+/).filter(Boolean);
+  return (...fields) => {
+    if (!terms.length) return true;
+    const text = normalize(fields.join(' '));
+    return terms.every(term => text.includes(term));
+  };
+}
+
+function readPublishedWall() {
+  const seed = $('publishedStudioData');
+  const playlist = $('publishedPlaylist');
+  if (!seed || !playlist) return null;
+  try {
+    const {profile, stories} = JSON.parse(seed.textContent);
+    const music = JSON.parse(playlist.textContent);
+    const pages = $('publishedStoryPages')?.content;
+
+    function mediaUrl(path) {
+      if (!path) return '';
+      const url = new URL(path, document.baseURI);
+      const localFile = location.protocol === 'file:' && url.protocol === 'file:';
+      return localFile || ['http:', 'https:', 'data:'].includes(url.protocol) ? url.href : '';
+    }
+
+    function image(parent, selector) {
+      return mediaUrl(parent?.querySelector(selector)?.getAttribute('src'));
+    }
+
+    profile.avatar = image(document, '#avatarImage');
+    profile.cover = image(document, '#coverImage');
+    for (const story of stories) {
+      const series = pages?.getElementById('truyen-' + encodeURIComponent(story.id));
+      story.cover = mediaUrl(story.cover) || image(series, '.series-cover img');
+      story.backdrop = mediaUrl(story.backdrop) || image(series, '.story-backdrop img');
+    }
+    for (const track of music.tracks) {
+      track.source = mediaUrl(track.source);
+      track.cover = mediaUrl(track.cover);
+    }
+    return {profile, music, stories};
+  } catch {
+    return null;
+  }
+}
+
 function initStudio(form) {
   const defaults = {
-    name: 'Trình Ngạn Khương',
-    alias: 'Một người qua vạn dặm giang hồ',
-    quote: '“Nhân gian như mộng, chỉ mong một đời không phụ lòng mình.”',
-    bio: 'Giữa dòng đời vạn biến, có những câu chuyện chưa từng được kể.\n\nĐây là nơi lưu giữ những dấu chân, những cuộc gặp gỡ và những hồi ức của nhân vật.',
-    tags: 'OC, Cổ phong, Roleplay',
+    name: 'Đông Xuyên',
+    alias: '',
+    quote: '',
+    bio: '',
+    tags: '',
     avatar: '',
     cover: '',
     avatarFrame: null,
@@ -34,20 +78,17 @@ function initStudio(form) {
     theme: 'ink',
     accent: '#d4b57b',
     shape: 'circle',
-    effect: 'stars'
+    effect: 'none'
   };
-  let state = {...defaults};
-  try {
-    state = {...defaults, ...JSON.parse(localStorage.getItem('gh-wall-v1') || '{}')};
-  } catch {}
+  const state = {...defaults, ...publishedWall?.profile};
 
   const palette = {ink: '#d4b57b', paper: '#88652e', moon: '#b4b9ff', rose: '#e6a2b7'};
   const wall = $('wall');
   const profileImages = {};
-  let wallColorKey = '';
-  let wallAppearance = Promise.resolve();
+  let wallAppearance;
 
   function safeImage(url) {
+    if (location.protocol === 'file:' && /^file:\/\//i.test(url || '')) return url;
     return /^(https?:\/\/|data:image\/(png|jpeg|webp|gif|avif);base64,)/i.test(url || '') ? url : '';
   }
 
@@ -71,9 +112,11 @@ function initStudio(form) {
   function syncWallColors() {
     const source = safeImage(state.cover);
     const frame = state.coverFrame;
-    const key = JSON.stringify([source, frame, state.theme, state.accent]);
-    if (key === wallColorKey) return;
-    wallColorKey = key;
+    const {theme, accent} = state;
+    if (wallAppearance?.source === source && wallAppearance.frame === frame &&
+        wallAppearance.theme === theme && wallAppearance.accent === accent) return;
+    const appearance = {source, frame, theme, accent};
+    wallAppearance = appearance;
     for (const name of ['--bg', '--fg', '--muted']) wall.style.removeProperty(name);
     wall.style.setProperty('--accent', state.accent);
 
@@ -88,12 +131,10 @@ function initStudio(form) {
         const accent = style.getPropertyValue('--accent').trim();
         wall.style.setProperty('--player-accent', imageTools.readable(background, accent));
       }
-      const dark = hasHexBackground && imageTools.readable(background) === '#ffffff';
-      document.body.style.setProperty('--wall-book-scheme', dark ? 'dark' : 'light');
     }
     syncStoryColors();
-    wallAppearance = imageTools.dominant(source, frame, 2.7).then(background => {
-      if (!background || key !== wallColorKey) return;
+    imageTools.dominant(source, frame, 2.7).then(background => {
+      if (!background || wallAppearance !== appearance) return;
       wall.style.setProperty('--bg', background);
       wall.style.setProperty('--fg', imageTools.readable(background));
       wall.style.setProperty('--muted', imageTools.readable(background, '#a2a5b3'));
@@ -128,15 +169,11 @@ function initStudio(form) {
     $('status').textContent = message;
   }
 
-  function save() {
-    try {
-      localStorage.setItem('gh-wall-v1', JSON.stringify(state));
-      status('Đã lưu trên trình duyệt này.');
-      return true;
-    } catch {
-      status('Bộ nhớ trình duyệt đã đầy. Hãy dùng ảnh nhỏ hơn hoặc xuất HTML.');
-      return false;
-    }
+  function save(event) {
+    event.preventDefault();
+    render();
+    status('Đã áp dụng thay đổi cho lần xem này.');
+    location.hash = '/wall';
   }
 
   form.addEventListener('input', event => {
@@ -149,9 +186,8 @@ function initStudio(form) {
       form.elements.accent.value = state.accent;
     }
     render();
-    status('Có thay đổi chưa lưu.');
   });
-  form.addEventListener('submit', event => event.preventDefault());
+  form.addEventListener('submit', save);
 
   for (const input of form.querySelectorAll('[data-image]')) {
     const key = input.dataset.image;
@@ -168,7 +204,7 @@ function initStudio(form) {
           state[key + 'Frame'] = frame;
           form.elements[key].value = '';
           render();
-          status('Đã căn ảnh. Bấm Lưu wall để lưu.');
+          status('Đã căn ảnh cho lần xem này.');
         } finally {
           $('save').disabled = false;
         }
@@ -176,18 +212,6 @@ function initStudio(form) {
     });
   }
   $('save').addEventListener('click', save);
-  $('reset')?.addEventListener('click', () => {
-    if (!confirm('Khôi phục wall mẫu?')) return;
-    state = {...defaults};
-    fill();
-    render();
-    save();
-  });
-  $('mobile')?.addEventListener('click', () => {
-    const narrow = $('preview').classList.toggle('mobile');
-    $('mobile').textContent = narrow ? 'Chế độ máy tính' : 'Chế độ điện thoại';
-  });
-
   for (const id of ['avatarImage', 'coverImage']) {
     $(id).onerror = () => {
       $(id).hidden = true;
@@ -195,213 +219,35 @@ function initStudio(form) {
     };
   }
 
-  Object.defineProperty(window, 'wallProfile', {
-    value: async () => {
-      await wallAppearance;
-      return structuredClone(state);
-    }
-  });
-
   fill();
   render();
+  const tabs = [...document.querySelectorAll('.editor-nav [role="tab"]')];
 
-  const phoneScreen = matchMedia('(max-width: 760px), (max-width: 950px) and (max-height: 500px) and (pointer: coarse)');
-  const editorTabs = [...document.querySelectorAll('.editor-nav [data-tab]')];
-  const editorPanel = form.closest('aside');
-  const previewButton = $('openWall');
-  const preview = $('wallPreview');
-  let activeEditor = 'profile';
-  let panelAnimation;
-
-  function animatePanel(panel) {
-    panelAnimation?.cancel();
-    if (reduceWallMotion.matches || typeof panel.animate !== 'function') return;
-    panelAnimation = panel.animate([
-      {opacity: 0.35, translate: '0 8px'},
-      {opacity: 1, translate: '0 0'}
-    ], {duration: 240, easing: 'cubic-bezier(.2,.7,.25,1)'});
-  }
-  onMediaChange(reduceWallMotion, () => {
-    if (reduceWallMotion.matches) panelAnimation?.cancel();
-  });
-
-  function setPreviewTab(selected) {
-    editorPanel.hidden = selected;
-    preview.hidden = !selected;
-    previewButton.setAttribute('aria-pressed', String(selected));
-    for (const tab of editorTabs) {
-      tab.setAttribute('aria-pressed', String(!selected && tab.dataset.tab === activeEditor));
+  function selectTab(route) {
+    const selected = tabs.find(tab => tab.dataset.route === route) || $('appearanceTabButton');
+    for (const tab of tabs) {
+      const active = tab === selected;
+      tab.setAttribute('aria-selected', String(active));
+      tab.tabIndex = active ? 0 : -1;
+      $(tab.getAttribute('aria-controls')).hidden = !active;
     }
   }
 
-  function selectEditorTab(name) {
-    activeEditor = name;
-    for (const tab of editorTabs) $(tab.getAttribute('aria-controls')).hidden = tab.dataset.tab !== name;
-    setPreviewTab(false);
-  }
-
-  function showWallPreview(savedScroll = 0) {
-    setPreviewTab(true);
-    window.scrollTo({top: savedScroll, behavior: 'auto'});
-  }
-
-  for (const tab of editorTabs) {
+  for (const [index, tab] of tabs.entries()) {
     tab.addEventListener('click', () => {
-      const changed = activeEditor !== tab.dataset.tab || previewButton.getAttribute('aria-pressed') === 'true';
-      selectEditorTab(tab.dataset.tab);
-      window.scrollTo({top: 0, behavior: 'auto'});
-      if (changed) animatePanel($(tab.getAttribute('aria-controls')));
+      location.hash = tab.dataset.route;
     });
-  }
-  previewButton.addEventListener('click', () => {
-    const changed = preview.hidden;
-    showWallPreview();
-    if (changed) animatePanel(preview);
-  });
-  const initialTab = new URLSearchParams(location.search).get('tab');
-  selectEditorTab(editorTabs.some(tab => tab.dataset.tab === initialTab) ? initialTab : activeEditor);
-
-  function syncPhone() {
-    panelAnimation?.cancel();
-    if (phoneScreen.matches) {
-      $('preview').classList.remove('mobile');
-      $('mobile').textContent = 'Chế độ điện thoại';
-    }
-  }
-  onMediaChange(phoneScreen, syncPhone);
-  syncPhone();
-  return {status, selectEditorTab, showWallPreview};
-}
-
-function initPublishedNavigation() {
-  const studioLink = $('publicStudioLink');
-  if (!studioLink) return;
-  const studioUrl = new URL(studioLink.href);
-  if (/^https?:$/.test(location.protocol)) {
-    fetch(studioUrl, {method: 'HEAD'}).then(response => {
-      studioLink.hidden = response.status === 404 || response.status === 410;
-    }).catch(() => {});
-  }
-  const tabs = new Map([['#wallBio', 'profile'], ['#wallMusic', 'music'], ['#wallArchive', 'story']]);
-  function syncStudioLink() {
-    studioUrl.searchParams.set('tab', tabs.get(location.hash) || 'profile');
-    studioLink.href = studioUrl.href;
-  }
-  window.addEventListener('hashchange', syncStudioLink);
-  syncStudioLink();
-}
-
-function runPublishedPlayer(playlist) {
-  const audio = $('audio');
-  const disc = $('discImage');
-  const play = $('play');
-  const songs = playlist.tracks;
-  const buttons = [];
-  let selected = -1;
-
-  function showPlaying(on) {
-    $('record').classList.toggle('playing', on);
-    $('record').closest('.music-card').classList.toggle('is-playing', on);
-    $('playIcon').toggleAttribute('hidden', on);
-    $('pauseIcon').toggleAttribute('hidden', !on);
-    play.setAttribute('aria-label', on ? 'Tạm dừng' : 'Phát nhạc');
-  }
-
-  function start() {
-    if (selected < 0) return;
-    $('publicMusicStatus').textContent = '';
-    audio.play().catch(error => {
-      if (error.name !== 'AbortError') $('publicMusicStatus').textContent = 'Không phát được bản nhạc này.';
+    tab.addEventListener('keydown', event => {
+      const destinations = {ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: tabs.length - 1};
+      if (!Object.hasOwn(destinations, event.key)) return;
+      event.preventDefault();
+      const next = tabs[(destinations[event.key] + tabs.length) % tabs.length];
+      next.focus();
+      next.click();
     });
   }
 
-  function select(index, autoplay) {
-    if (!songs.length) return;
-    const song = songs[index];
-    if (index !== selected) {
-      selected = index;
-      audio.pause();
-      audio.src = song.source;
-      disc.className = song.coverClass;
-      disc.style.cssText = song.coverStyle;
-      disc.hidden = !song.cover;
-      if (song.cover) disc.src = song.cover;
-      else disc.removeAttribute('src');
-      $('nowTitle').textContent = song.name;
-      $('nowArtist').textContent = song.artist;
-      buttons.forEach((button, buttonIndex) => {
-        const current = buttonIndex === index;
-        button.classList.toggle('active', current);
-        if (current) button.setAttribute('aria-current', 'true');
-        else button.removeAttribute('aria-current');
-      });
-      updateTime();
-    }
-    if (autoplay) start();
-  }
-
-  function move(step) {
-    select((selected + step + songs.length) % songs.length, true);
-  }
-
-  function clock(value) {
-    if (!Number.isFinite(value)) return '0:00';
-    const seconds = Math.floor(value);
-    return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
-  }
-
-  function updateTime() {
-    $('elapsed').textContent = clock(audio.currentTime);
-    $('duration').textContent = clock(audio.duration);
-    $('seek').value = Number.isFinite(audio.duration) && audio.duration > 0 ? 1000 * audio.currentTime / audio.duration : 0;
-  }
-
-  const list = $('wallPlaylist');
-  songs.forEach((song, index) => {
-    const row = document.createElement('div');
-    row.className = 'track-row';
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = song.name;
-    button.title = song.name;
-    button.onclick = () => select(index, true);
-    buttons.push(button);
-    row.append(button);
-    list.append(row);
-  });
-  if (!songs.length) list.textContent = 'Chưa có bản nhạc nào.';
-  $('wallTrackCount').textContent = songs.length;
-  for (const id of ['play', 'prev', 'next', 'seek', 'repeat']) $(id).disabled = !songs.length;
-
-  audio.loop = playlist.repeat;
-  $('repeat').setAttribute('aria-pressed', String(audio.loop));
-  $('repeat').onclick = () => {
-    audio.loop = !audio.loop;
-    $('repeat').setAttribute('aria-pressed', String(audio.loop));
-  };
-  $('prev').onclick = () => move(-1);
-  $('next').onclick = () => move(1);
-  play.onclick = () => audio.paused ? start() : audio.pause();
-  $('seek').oninput = event => {
-    if (Number.isFinite(audio.duration)) audio.currentTime = audio.duration * event.target.value / 1000;
-  };
-  for (const event of ['pause', 'ended', 'waiting', 'error', 'emptied', 'seeking']) {
-    audio.addEventListener(event, () => showPlaying(false));
-  }
-  audio.addEventListener('playing', () => showPlaying(true));
-  audio.addEventListener('seeked', () => {
-    if (!audio.paused && audio.readyState >= 3) showPlaying(true);
-  });
-  audio.addEventListener('ended', () => {
-    if (songs.length > 1) move(1);
-  });
-  audio.addEventListener('error', () => {
-    if (audio.src) $('publicMusicStatus').textContent = 'Không tải được bản nhạc này.';
-  });
-  for (const event of ['timeupdate', 'loadedmetadata', 'durationchange', 'emptied']) {
-    audio.addEventListener(event, updateTime);
-  }
-  select(Math.max(0, songs.findIndex(song => song.id === playlist.selected)), false);
+  return {status, selectTab};
 }
 
 function initWallReveal(wall, reduceMotion) {
@@ -474,8 +320,7 @@ function initWallReveal(wall, reduceMotion) {
     '.stories > :is(.eyebrow, h3)'
   ];
   wall.querySelectorAll(blocks.join(', ')).forEach(watch);
-  const archive = wall.querySelector('#storyWall');
-  if (archive) {
+  for (const archive of wall.querySelectorAll('#storyWall, #moreStoryWall')) {
     [...archive.children].forEach(watch);
     new MutationObserver(records => {
       for (const {addedNodes, removedNodes} of records) {
