@@ -7,6 +7,9 @@ const imageTools = (() => {
   const preview = viewport.querySelector('img');
   const zoomControl = document.getElementById('imageZoom');
   const paletteCache = new Map();
+  const heicDecoderUrl = new URL('vendor/heic-to/heic-to.js', document.currentScript.src);
+  const directImageTypes = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif']);
+  let heicDecoder;
   let editing;
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -31,6 +34,76 @@ const imageTools = (() => {
       image.onerror = () => reject(new Error('Không mở được ảnh. Hãy thử tệp ảnh khác.'));
       image.src = source;
     });
+  }
+
+  async function imageType(file) {
+    const bytes = new Uint8Array(await file.slice(0, 256).arrayBuffer());
+    const header = String.fromCharCode(...bytes);
+    if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+    if (header.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png';
+    if (/^GIF8[79]a/.test(header)) return 'image/gif';
+    if (header.startsWith('RIFF') && header.slice(8, 12) === 'WEBP') return 'image/webp';
+    if (header.startsWith('BM')) return 'image/bmp';
+    if (header.startsWith('\0\0\x01\0')) return 'image/x-icon';
+    if (/^(II\x2a\x00|MM\x00\x2a)/.test(header)) return 'image/tiff';
+    if (header.slice(4, 8) === 'ftyp') {
+      const boxEnd = new DataView(bytes.buffer).getUint32(0);
+      const brands = [header.slice(8, 12), ...(header.slice(16, boxEnd).match(/.{4}/gs) || [])];
+      if (brands.some(brand => /^(avif|avis)$/.test(brand))) return 'image/avif';
+      if (brands.some(brand => /^(hei[cfmsx]|hev[cmxs]|mi[fs]1)$/.test(brand))) return 'image/heic';
+    }
+    if (/\.svg$/i.test(file.name || '')) return 'image/svg+xml';
+    return file.type.startsWith('image/') ? file.type : '';
+  }
+
+  function loadHeicDecoder() {
+    if (!heicDecoder) {
+      heicDecoder = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = heicDecoderUrl;
+        script.onload = () => resolve(window.HeicTo);
+        script.onerror = () => {
+          script.remove();
+          heicDecoder = undefined;
+          reject(new Error('Không tải được bộ đọc ảnh HEIC. Vui lòng thử lại.'));
+        };
+        document.head.append(script);
+      });
+    }
+    return heicDecoder;
+  }
+
+  async function prepareImage(file) {
+    if (file.size > 20 * 1024 * 1024) throw new Error('Ảnh vượt quá 20 MB. Hãy chọn ảnh nhỏ hơn.');
+    const type = await imageType(file);
+    if (!type) throw new Error('Tệp này không phải ảnh hợp lệ.');
+    const source = file.type === type ? file : new File([file], file.name, {type, lastModified: file.lastModified});
+    if (directImageTypes.has(type)) return source;
+
+    const url = URL.createObjectURL(source);
+    try {
+      const image = await loadImage(url);
+      const canvas = document.createElement('canvas');
+      const width = image.naturalWidth;
+      const height = image.naturalHeight;
+      const scale = Math.min(1, 2560 / Math.max(width, height));
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+      const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+      if (!png) throw new Error('Không chuyển được ảnh sang PNG.');
+      return png;
+    } catch (error) {
+      if (!/^image\/hei[cf](?:-sequence)?$/.test(type)) throw error;
+      const decode = await loadHeicDecoder();
+      try {
+        return await decode({blob: source, type: 'image/jpeg', quality: .9});
+      } catch {
+        throw new Error('Không đọc được ảnh HEIC/HEIF này. Hãy thử tải lại ảnh gốc.');
+      }
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   }
 
   function readData(file) {
@@ -87,6 +160,7 @@ const imageTools = (() => {
   }
 
   function bind(input, options) {
+    input.accept = 'image/*,.jpg,.jpeg,.jfif,.png,.webp,.gif,.avif,.bmp,.ico,.tif,.tiff,.svg,.heic,.heif';
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'quiet reframe-image';
@@ -99,13 +173,10 @@ const imageTools = (() => {
       button.title = current?.source?.name || '';
     }
 
-    async function edit(source, frame) {
+    async function edit(source, frame, uploaded = false) {
       try {
-        if (typeof source !== 'string' && (
-          !/^image\/(png|jpeg|webp|gif|avif)$/.test(source.type) ||
-          source.size > options.max * 1024 * 1024
-        )) throw new Error('Chọn ảnh PNG, JPEG, WebP, GIF hoặc AVIF tối đa ' + options.max + ' MB.');
-
+        if (uploaded) source = await prepareImage(source);
+        if (!input.isConnected) return;
         const updated = await open(source, options, frame);
         if (updated && input.isConnected) await options.apply(source, updated);
         refresh();
@@ -117,7 +188,7 @@ const imageTools = (() => {
     input.addEventListener('change', () => {
       const file = input.files[0];
       input.value = '';
-      if (file) edit(file);
+      if (file) edit(file, null, true);
     });
     button.onclick = () => {
       const current = options.get();

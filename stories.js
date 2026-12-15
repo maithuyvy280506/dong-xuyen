@@ -373,7 +373,6 @@
       removeLabel.hidden = !asset.saved;
       const refresh = imageTools.bind(fields[key], {
         ratio: key === 'cover' ? .75 : 2,
-        max: 8,
         error: message => formError(form, message),
         get: () => {
           const source = asset.upload || asset.saved;

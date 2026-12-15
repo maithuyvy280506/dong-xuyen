@@ -194,7 +194,6 @@ function initStudio(form) {
     profileImages[key] = imageTools.bind(input, {
       ratio: key === 'avatar' ? 1 : 2.7,
       round: () => key === 'avatar' && state.shape === 'circle',
-      max: 2,
       error: status,
       get: () => state[key] ? {source: state[key], frame: state[key + 'Frame']} : null,
       apply: async (source, frame) => {

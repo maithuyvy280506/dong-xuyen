@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>ĐÔNG XUYÊN</title>
-  <link rel="stylesheet" href="style.css?v=one-page-6">
+  <link rel="stylesheet" href="style.css?v=one-page-8">
 </head>
 <body class="exported-wall">
   <div class="studio-navigation">
@@ -35,7 +35,7 @@
           <label class="upload">Tải avatar từ máy<input type="file" accept="image/*" data-image="avatar"></label>
           <label>Ảnh bìa<input name="cover" type="url" placeholder="https://..."></label>
           <label class="upload">Tải ảnh bìa từ máy<input type="file" accept="image/*" data-image="cover"></label>
-            <p class="hint">Ảnh tải lên dùng trong lần xem này. Tối đa 2 MB mỗi ảnh.</p>
+          <p class="hint">Ảnh tải lên dùng trong lần xem này. Tối đa 20 MB mỗi ảnh.</p>
         </section>
         <section>
           <h3>Phong cách</h3>
@@ -85,8 +85,8 @@
             <label id="fileSource" class="upload">Tệp âm thanh (tối đa 50 MB)
               <input id="audioFile" type="file" accept="audio/*,video/*,.mp3,.m4a,.ogg,.wav,.flac,.mp4,.webm,.mov">
             </label>
-            <label class="upload">Ảnh đĩa nhạc (tối đa 8 MB)
-              <input id="discFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif">
+            <label class="upload">Ảnh đĩa nhạc (tối đa 20 MB)
+              <input id="discFile" type="file" accept="image/*">
             </label>
             <label>Ảnh đĩa từ link<input id="discLink" type="url"></label>
             <p id="existingMedia" class="hint" hidden></p>
@@ -248,7 +248,7 @@
         <label>Tên bộ truyện<input name="title" maxlength="120" required></label>
         <label>Mô tả<textarea name="description" rows="3" maxlength="2500"></textarea></label>
         <label>Thể loại<input name="tags" maxlength="220" placeholder="Ví dụ: Cổ phong, Phiêu lưu"></label>
-        <label class="upload">Ảnh bìa (tối đa 8 MB)<input type="file" name="cover" accept="image/png,image/jpeg,image/webp,image/gif,image/avif"></label>
+        <label class="upload">Ảnh bìa (tối đa 20 MB)<input type="file" name="cover" accept="image/*"></label>
         <label class="story-check" hidden><input type="checkbox" name="removeCover"> Gỡ ảnh bìa hiện tại</label>
         <section class="story-form-panel" aria-labelledby="storyAppearanceHeading">
           <h2 id="storyAppearanceHeading">Giao diện đọc</h2>
@@ -267,7 +267,7 @@
               <label>Màu nhấn<input type="color" name="accent"></label>
             </div>
           </div>
-          <label class="upload">Ảnh nền (tối đa 8 MB)<input type="file" name="backdrop" accept="image/png,image/jpeg,image/webp,image/gif,image/avif"></label>
+          <label class="upload">Ảnh nền (tối đa 20 MB)<input type="file" name="backdrop" accept="image/*"></label>
           <label class="story-check" hidden><input type="checkbox" name="removeBackdrop"> Gỡ ảnh nền hiện tại</label>
         </section>
         <div class="story-form-actions">
@@ -337,9 +337,9 @@
     </div>
   </form>
 </dialog>
-  <script defer src="image-tools.js"></script>
-  <script defer src="app.js?v=one-page-7"></script>
-  <script defer src="stories.js?v=one-page-7"></script>
-  <script defer src="music.js?v=one-page-6"></script>
+  <script defer src="image-tools.js?v=one-page-8"></script>
+  <script defer src="app.js?v=one-page-8"></script>
+  <script defer src="stories.js?v=one-page-8"></script>
+  <script defer src="music.js?v=one-page-8"></script>
 </body>
 </html>

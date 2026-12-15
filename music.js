@@ -365,9 +365,6 @@ m('musicForm').onsubmit = async event => {
       !(/^(audio|video)\//.test(file.type) || /\.(mp3|m4a|ogg|wav|flac|aac|opus|mp4|webm|mov)$/i.test(file.name || '')))) {
     return msg('Chọn tệp âm thanh hoặc video hợp lệ tối đa 50 MB.');
   }
-  if (cover && (cover.size > 8 * 1024 * 1024 || !/^image\//.test(cover.type))) {
-    return msg('Ảnh đĩa phải là tệp ảnh tối đa 8 MB.');
-  }
   if (rawCoverLink && !coverLink && !cover) return msg('Link ảnh không hợp lệ.');
 
   const keepCover = !m('removeCover').checked && !rawCoverLink && !cover;
@@ -463,7 +460,6 @@ const discSource=addImageSourceControl('Ảnh đĩa — nguồn ảnh',m('discLi
 const refreshDiscFrame = imageTools.bind(m('discFile'), {
   ratio: 1,
   round: () => true,
-  max: 8,
   error: msg,
   get: () => {
     if (m('removeCover').checked) return null;
